@@ -77,11 +77,29 @@ function normalizeSex(gender: string | null | undefined) {
   return "";
 }
 
-function teamName(player: TournamentExportPlayer) {
-  return player.club || player.province || player.section_name || "";
+function cleanTeamValue(value: string | null | undefined) {
+  return String(value ?? "").trim();
+}
+
+// A multi-province field is a representative/national event: schools remain in
+// the Club column, while team tie-breaks must group players by their province.
+// A single-province event continues to use the school or club as its team.
+function usesProvinceTeams(players: TournamentExportPlayer[]) {
+  return new Set(
+    players.map((player) => cleanTeamValue(player.province).toLocaleLowerCase("en-ZA")).filter(Boolean)
+  ).size > 1;
+}
+
+function teamName(player: TournamentExportPlayer, useProvinceTeams: boolean) {
+  const club = cleanTeamValue(player.club);
+  const province = cleanTeamValue(player.province);
+  return useProvinceTeams
+    ? province || club || player.section_name || ""
+    : club || province || player.section_name || "";
 }
 
 function buildSwissRows(players: TournamentExportPlayer[], includeTeamTieBreaks: boolean) {
+  const useProvinceTeams = usesProvinceTeams(players);
   const headers = [
     "No",
     "First Name",
@@ -120,13 +138,13 @@ function buildSwissRows(players: TournamentExportPlayer[], includeTeamTieBreaks:
       "",
       player.section_name ?? "",
       "",
-      player.club ?? "",
+      teamName(player, useProvinceTeams),
     ];
 
     return [
       ...baseRow,
       ...(includeTeamTieBreaks
-        ? [teamName(player), player.section_name || player.province || ""]
+        ? [teamName(player, useProvinceTeams), player.section_name || player.province || ""]
         : []),
       "",
       surname,
@@ -191,15 +209,16 @@ function toSemicolonText(rows: (string | number | null | undefined)[][]) {
   return rows.map((row) => row.map(cleanTextCell).join(";")).join("\r\n");
 }
 
-function teamKey(player: TournamentExportPlayer) {
-  return cleanTextCell(player.club || player.province || "No team");
+function teamKey(player: TournamentExportPlayer, useProvinceTeams: boolean) {
+  return cleanTextCell(teamName(player, useProvinceTeams) || "No team");
 }
 
 export function buildSwissTeamTieBreakTextFiles(
   players: TournamentExportPlayer[],
   baseFileName: string
 ): TournamentTextExportFile[] {
-  const teamNames = Array.from(new Set(players.map(teamKey))).sort((a, b) =>
+  const useProvinceTeams = usesProvinceTeams(players);
+  const teamNames = Array.from(new Set(players.map((player) => teamKey(player, useProvinceTeams)))).sort((a, b) =>
     a.localeCompare(b)
   );
   const teamNumbers = new Map(teamNames.map((name, index) => [name, index + 1]));
@@ -236,7 +255,7 @@ export function buildSwissTeamTieBreakTextFiles(
   ];
 
   const playerRows = players.map((player, index) => {
-    const team = teamKey(player);
+    const team = teamKey(player, useProvinceTeams);
     const board = (boardCounters.get(team) ?? 0) + 1;
     boardCounters.set(team, board);
     const { firstName, surname } = splitName(player);
