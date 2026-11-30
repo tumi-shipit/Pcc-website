@@ -56,13 +56,6 @@ type SectionCombination = {
   notes: string | null;
 };
 
-type TournamentStats = {
-  tournament_id: string;
-  total_registrations: number;
-  approved_registrations: number;
-  paid_registrations: number;
-};
-
 type Player = {
   id: string;
   full_name: string;
@@ -716,7 +709,6 @@ export default function TournamentHubPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [sections, setSections] = useState<TournamentSection[]>([]);
   const [sectionCombinations, setSectionCombinations] = useState<SectionCombination[]>([]);
-  const [stats, setStats] = useState<TournamentStats | null>(null);
   const [results, setResults] = useState<ResultWithPlayer[]>([]);
   const [teamResults, setTeamResults] = useState<TournamentTeamResult[]>([]);
   const [standingUpdates, setStandingUpdates] = useState<LiveStandingUpdate[]>([]);
@@ -788,14 +780,6 @@ export default function TournamentHubPage() {
         loadedSectionCombinations =
           (sectionCombinationData ?? []) as SectionCombination[];
       }
-
-      const { data: statsData } = await supabase
-        .from("tournament_public_stats")
-        .select(
-          "tournament_id, total_registrations, approved_registrations, paid_registrations"
-        )
-        .eq("tournament_id", tournamentId)
-        .single();
 
       const { data: resultData, error: resultError } = await supabase
         .from("tournament_results")
@@ -885,7 +869,10 @@ export default function TournamentHubPage() {
         .order("section_name", { ascending: true, nullsFirst: false })
         .order("full_name", { ascending: true, nullsFirst: false });
 
-      const registrationRows = (registrationListData ?? []) as unknown as PublicRegistrationRow[];
+      // The public view historically included withdrawn entries so the audit trail
+      // could be inspected. Never show or count them as current participants.
+      const registrationRows = ((registrationListData ?? []) as unknown as PublicRegistrationRow[])
+        .filter((row) => !["Rejected", "Withdrawn"].includes(row.registration_status ?? "Pending"));
       const registeredPlayerIds = Array.from(new Set(registrationRows.map((row) => row.player_id).filter(Boolean))) as string[];
       let registeredPlayerClubs = new Map<string, string | null>();
       let registeredPlayerDistricts = new Map<string, string | null>();
@@ -1045,7 +1032,6 @@ export default function TournamentHubPage() {
       setTournament(loadedTournament);
       setSections(loadedSections);
       setSectionCombinations(loadedSectionCombinations);
-      setStats((statsData ?? null) as TournamentStats | null);
       setResults(resultRowsWithPlayers);
       setTeamResults(teamResultRows);
       setStandingUpdates(liveStandingRows);
@@ -1143,10 +1129,7 @@ export default function TournamentHubPage() {
     );
   }
 
-  const registeredCount =
-    stats?.total_registrations && stats.total_registrations > 0
-      ? stats.total_registrations
-      : registeredPlayers.length;
+  const registeredCount = registeredPlayers.length;
   const hasPublicStandings =
     standingUpdates.length > 0 || (isCompleted && results.length > 0);
   const feeSummary = tournamentFeeSummary(tournament, sections);
